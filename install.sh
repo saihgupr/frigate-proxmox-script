@@ -87,6 +87,7 @@ ROCM_GFX_VERSION=""
 DETECTED_RENDER_NODES=() # Array to store found render nodes
 SELECTED_RENDER_NODE="/dev/dri/renderD128"
 DETECTED_CORAL="none"
+ENABLE_CORAL_SYMLINK=false # Opt-in: bind the host /dev/coral udev symlink for USB Coral (#50)
 GPU_PRESET="preset-vaapi" # Default to VAAPI (Intel/AMD)
 ENABLE_YOLO_MODEL=false
 YOLO_MODEL_SIZE="s"
@@ -1267,6 +1268,9 @@ configure_lxc_passthrough() {
         if [ "$DETECTED_CORAL" = "PCIe" ]; then
             configure_coral_pcie_passthrough
         fi
+        if [ "$DETECTED_CORAL" = "USB" ] && [ "$ENABLE_CORAL_SYMLINK" = "true" ]; then
+            configure_coral_usb_symlink_passthrough
+        fi
         
         # Custom SSL Mount
         configure_ssl_mount
@@ -1433,6 +1437,40 @@ EOF
         REBOOT_REQUIRED=true
     else
         log_dry_run "Add Coral PCIe passthrough configuration to $lxc_conf"
+    fi
+}
+
+# Opt-in USB Coral passthrough through the host udev symlink (#50). Only
+# runs with --coral-symlink. The host needs rules like the ones in the
+# README that create /dev/coral for the Coral's USB IDs (both the boot
+# ID and the Google ID it switches to after firmware load).
+configure_coral_usb_symlink_passthrough() {
+    if [ "$DETECTED_CORAL" != "USB" ]; then
+        return
+    fi
+
+    log_step "Configuring Google Coral USB passthrough via /dev/coral symlink..."
+
+    # FRIGATE_LXC_CONF lets the shell tests point this at a temp file.
+    local lxc_conf="${FRIGATE_LXC_CONF:-/etc/pve/lxc/${CT_ID}.conf}"
+
+    if [ "$DRY_RUN" = false ]; then
+        if grep -q "dev/coral none bind" "$lxc_conf" 2>/dev/null; then
+            log_success "Coral USB /dev/coral mount already configured"
+            return
+        fi
+        if [ ! -e /dev/coral ]; then
+            log_warn "/dev/coral not found on this host. Add the udev rules from the README first, or the mount below creates an empty placeholder instead of your Coral."
+        fi
+        cat >> "$lxc_conf" << EOF
+
+# Frigate: Google Coral USB Passthrough via host udev symlink
+lxc.mount.entry: /dev/coral dev/coral none bind,optional,create=file
+EOF
+        log_success "Coral USB passthrough configured using the /dev/coral symlink"
+        REBOOT_REQUIRED=true
+    else
+        log_dry_run "Add Coral USB /dev/coral symlink passthrough configuration to $lxc_conf"
     fi
 }
 
@@ -2301,6 +2339,7 @@ show_help() {
     echo "    --firewall             Enable Proxmox firewall on container"
     echo "    --ssl-host PATH        Enable custom SSL by mounting certificates from PATH on the host"
     echo "    --ssl-container PATH   Enable custom SSL by pointing to PATH inside the LXC container"
+    echo "    --coral-symlink        For USB Coral only: bind the host /dev/coral udev symlink into the container instead of sharing /dev/bus/usb. Requires udev rules creating /dev/coral on the host first (see README)"
 }
 
 main() {
@@ -2380,6 +2419,10 @@ main() {
                 SSL_LOCATION="container"
                 CT_SSL_PATH="$2"
                 shift 2
+                ;;
+            --coral-symlink)
+                ENABLE_CORAL_SYMLINK=true
+                shift
                 ;;
             *)
                 log_error "Unknown option: $1"

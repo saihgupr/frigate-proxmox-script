@@ -1,3 +1,8 @@
+## [Unreleased]
+
+### Added
+- Opt-in `--coral-symlink` flag for USB Coral (#50). When the host has udev rules creating a `/dev/coral` symlink, the installer binds that single device into the container instead of relying on USB passthrough. Off by default.
+
 ## [1.5.0] - 2026-11-19
 
 ### Added

@@ -215,6 +215,26 @@ The script performs a "pre-flight" scan of your Proxmox host to determine the be
     - If a **Google Coral (USB or PCIe)** is found, it's set as the primary detector.
     - If no Coral is found, it utilizes **OpenVINO** (favoring the iGPU if available, otherwise falling back to CPU). AMD and generic VAAPI setups run OpenVINO on CPU.
 
+### Coral USB via a /dev/coral Symlink (Optional)
+
+By default a USB Coral is used as detected in the pre-flight scan. If your host has udev rules that create a stable `/dev/coral` symlink for the Coral, you can pass just that device into the container instead of sharing USB devices:
+
+```sh
+cat > /etc/udev/rules.d/71-edgetpu-coral.rules <<'EOF'
+SUBSYSTEMS=="usb", ATTRS{idVendor}=="1a6e", ATTRS{idProduct}=="089a", OWNER="root", GROUP="lxc-frigate-root", MODE="0664", SYMLINK+="coral"
+SUBSYSTEMS=="usb", ATTRS{idVendor}=="18d1", ATTRS{idProduct}=="9302", OWNER="root", GROUP="lxc-frigate-root", MODE="0664", SYMLINK+="coral"
+EOF
+udevadm control --reload-rules && udevadm trigger
+```
+
+Then run the installer with `--coral-symlink`. The flag only affects USB Coral and adds this to the container config:
+
+```
+lxc.mount.entry: /dev/coral dev/coral none bind,optional,create=file
+```
+
+`/dev/coral` must exist on the host before installing. Without it, LXC creates an empty placeholder file at that path instead of your Coral.
+
 ### Intel Alder Lake-N (N95/N100/N150)
 
 For newer Intel Alder Lake-N processors, ensure your Proxmox host is running **Kernel 6.5 or later** (standard in Proxmox 8.1+). 
